@@ -6,6 +6,8 @@ import 'package:dgt_app/features/home/domain/models/quiz_models.dart';
 import 'package:dgt_app/localization/app_localizations.dart';
 import 'package:dgt_app/theme/app_colors.dart';
 import 'quiz_button.dart';
+import 'quiz_explanation_card.dart';
+import 'quiz_question_header.dart';
 
 enum QuizOptionVisualStatus { neutral, correct, incorrect }
 
@@ -49,38 +51,10 @@ class MultipleChoiceQuizWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final questionText = context.l10n.text(question.questionKey);
-    final questionPrefix = context.l10n.text('questionPrefix');
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MixedLatexText(
-          text: questionText,
-          prefix: '$questionPrefix$number. ',
-          prefixStyle: TextStyle(
-            color: theme.colorScheme.secondary,
-            fontWeight: FontWeight.w900,
-          ),
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        if (question.questionImageUrl != null &&
-            question.questionImageUrl!.trim().isNotEmpty) ...[
-          const SizedBox(height: AppSizes.spacing12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-            child: Image.network(
-              question.questionImageUrl!.trim(),
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) =>
-                  const SizedBox.shrink(),
-            ),
-          ),
-        ],
+        QuizQuestionHeader(number: number, question: question),
         const SizedBox(height: AppSizes.spacing16),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -110,48 +84,7 @@ class MultipleChoiceQuizWidget extends StatelessWidget {
             question.textExplain != null &&
             question.textExplain!.trim().isNotEmpty) ...[
           const SizedBox(height: AppSizes.spacing16),
-          Container(
-            padding: const EdgeInsets.all(AppSizes.spacing12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(AppSizes.cardRadius),
-              border: Border.all(
-                color: theme.colorScheme.primary.withValues(alpha: 0.25),
-              ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 20,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: AppSizes.spacing8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.l10n.text('quizExplanation'),
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: AppSizes.spacing4),
-                      MixedLatexText(
-                        text: question.textExplain!.trim(),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          QuizExplanationCard(text: question.textExplain!.trim()),
         ],
         const SizedBox(height: AppSizes.spacing16),
         if (onSubmit != null)

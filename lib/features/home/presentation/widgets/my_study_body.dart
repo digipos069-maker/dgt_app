@@ -212,7 +212,12 @@ class _AttemptCard extends StatelessWidget {
     final l10n = context.l10n;
     final languageCode = Localizations.localeOf(context).languageCode;
     final subjectName = attempt.subject?.localizedName(languageCode) ?? '';
-    final accent = attempt.passed ? AppColors.success : AppColors.error;
+    final isPending = attempt.pendingCount > 0;
+    final accent = isPending
+        ? colors.secondary
+        : attempt.passed
+        ? AppColors.success
+        : AppColors.error;
     final ratio = (attempt.scorePercent / 100).clamp(0.0, 1.0);
 
     return Material(
@@ -295,7 +300,9 @@ class _AttemptCard extends StatelessWidget {
                           ),
                           child: Text(
                             l10n.text(
-                              attempt.passed
+                              isPending
+                                  ? 'examTestPending'
+                                  : attempt.passed
                                   ? 'examTestPassed'
                                   : 'examTestFailed',
                             ),

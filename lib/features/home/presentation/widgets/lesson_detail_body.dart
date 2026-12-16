@@ -125,6 +125,9 @@ class _LessonDetailContentState extends ConsumerState<LessonDetailContent> {
       case QuizType.multipleChoice:
         await _submitMultipleChoiceQuestion(question);
         break;
+      case QuizType.handwriting:
+        // HandwritingQuizWidget sends its own answer.
+        break;
     }
   }
 

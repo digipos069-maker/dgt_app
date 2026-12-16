@@ -23,6 +23,7 @@ class ResourceApiService {
     int? year,
     int? examTypeId,
     int? subjectId,
+    int? examTestId,
     String? search,
     int? page,
     int? limit,
@@ -37,6 +38,9 @@ class ResourceApiService {
     }
     if (subjectId != null && subjectId > 0) {
       params['subjectId'] = subjectId.toString();
+    }
+    if (examTestId != null && examTestId > 0) {
+      params['examTestId'] = examTestId.toString();
     }
     if (search != null && search.trim().isNotEmpty) {
       params['search'] = search.trim();
@@ -149,16 +153,24 @@ class ResourceApiService {
   }
 
   /// The logged-in student's saved test results ("ការសិក្សារបស់ខ្ញុំ").
-  /// Path: `GET /api/m/exam-test-attempts?page=1&limit=10` (requires login)
+  /// Path: `GET /api/m/exam-test-attempts?page=1&limit=10` (requires login),
+  /// with `examTestId` for the attempts of one test.
   /// Response: `{ data: [Attempt...], summary: {...}, meta: {...} }`
   Future<Map<String, dynamic>> fetchMyExamTestAttempts({
     required String token,
+    int? examTestId,
     int page = 1,
     int limit = 10,
   }) {
     final uri = Uri.parse(
       '${ApiConstants.baseUrl}${ApiConstants.mobileExamTestAttemptsPath}',
-    ).replace(queryParameters: sanitizeQueryParams(page: page, limit: limit));
+    ).replace(
+      queryParameters: sanitizeQueryParams(
+        examTestId: examTestId,
+        page: page,
+        limit: limit,
+      ),
+    );
 
     return _getJson(uri, token: token, callerName: 'fetchMyExamTestAttempts');
   }

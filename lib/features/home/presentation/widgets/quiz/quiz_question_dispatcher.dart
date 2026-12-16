@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:dgt_app/features/home/domain/models/quiz_models.dart';
 import 'drag_and_drop_quiz_widget.dart';
+import 'handwriting/handwriting_quiz_widget.dart';
 import 'matching_quiz_widget.dart';
 import 'multiple_choice_quiz_widget.dart';
 
@@ -20,6 +21,7 @@ class QuizQuestionDispatcher extends StatelessWidget {
     this.isSubmitted = false,
     this.isCorrect,
     this.correctAnswer,
+    this.handwritingBuilder,
     super.key,
   });
 
@@ -44,6 +46,10 @@ class QuizQuestionDispatcher extends StatelessWidget {
   final bool isSubmitted;
   final bool? isCorrect;
   final String? correctAnswer;
+
+  /// Replaces the lesson version of a handwriting quiz, which sends its own
+  /// answer. Exam tests use it because the whole test is submitted at once.
+  final WidgetBuilder? handwritingBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +87,15 @@ class QuizQuestionDispatcher extends StatelessWidget {
           isSubmitted: isSubmitted,
           showValidation: isCorrect != null,
         );
+
+      case QuizType.handwriting:
+        return handwritingBuilder?.call(context) ??
+            HandwritingQuizWidget(
+              // Keeps the typed answer with its quiz when the list changes.
+              key: ValueKey('handwriting-${question.id}'),
+              number: number,
+              question: question,
+            );
 
       case QuizType.multipleChoice:
         return MultipleChoiceQuizWidget(

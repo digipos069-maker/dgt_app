@@ -7,15 +7,27 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_sizes.dart';
 import '../../../../localization/app_localizations.dart';
 import '../../../../theme/app_colors.dart';
+import '../../../../core/utils/app_exception.dart';
 import '../../../auth/application/auth_controller.dart';
+import '../../application/exam_handwriting_uploader.dart';
+import '../../application/exam_pending_score_watcher.dart';
+import '../../application/handwriting_error.dart';
 import '../../application/resource_controller.dart';
+import '../../data/handwriting_draft_storage.dart';
+import '../../data/handwriting_repository.dart';
 import '../../data/resource_repository.dart';
 import '../../domain/models/exam_test_model.dart';
+import '../../domain/models/handwriting_draft.dart';
+import '../../domain/models/handwriting_submission.dart';
 import '../../domain/models/quiz_models.dart';
 import 'exam_test_list_body.dart';
+import 'quiz/handwriting/exam_handwriting_views.dart';
 import 'quiz/quiz_question_dispatcher.dart';
 
 enum _ExamPhase { intro, inProgress, finished }
+
+/// What the student chose after an upload or the submit failed.
+enum _FailureChoice { retry, goOn, backToTest }
 
 /// Loads `GET /api/m/exam-tests/:id` and runs the test:
 /// intro → timed test (answer everything, submit once) → result + review.
@@ -23,6 +35,9 @@ enum _ExamPhase { intro, inProgress, finished }
 /// Submitting sends the answers to `POST /api/m/exam-tests/:id/submit`, which
 /// grades and saves the attempt. If that fails (offline, not logged in), the
 /// test is graded on the device from `quizData` instead (see `_grade()`).
+///
+/// Handwriting answers are uploaded while the test runs and submitted by id.
+/// They are scored later, so the result can stay "not final" for a while.
 class ExamTestDetailBody extends ConsumerWidget {
   const ExamTestDetailBody({required this.testId, super.key});
 
@@ -75,6 +90,17 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
   final Map<String, Map<String, String>> _matchingAnswers = {};
   final Map<String, String?> _dragAnswers = {};
 
+  /// Holds the handwriting answers, keyed by quiz id.
+  late ExamHandwritingUploader _handwriting = _createUploader();
+
+  /// Follows the scores of the submitted handwriting answers.
+  ExamPendingScoreWatcher? _pendingScores;
+  Timer? _saveDraftsTimer;
+
+  /// Kept because `ref` cannot be used while the screen closes. Set when a
+  /// test starts.
+  late HandwritingDraftStorage _draftStorage;
+
   // Set after submitting.
   Map<String, bool> _results = const {};
   Map<String, String?> _correctOptionIds = const {};
@@ -103,6 +129,9 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
   @override
   void dispose() {
     _timer?.cancel();
+    if (_saveDraftsTimer?.isActive ?? false) _saveHandwritingDrafts();
+    _handwriting.dispose();
+    _pendingScores?.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -111,6 +140,11 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
 
   void _start() {
     _timer?.cancel();
+    _pendingScores?.dispose();
+    _pendingScores = null;
+    _handwriting.dispose();
+    _handwriting = _createUploader();
+    _restoreHandwritingDrafts();
     final now = DateTime.now();
     setState(() {
       _choiceAnswers.clear();
@@ -186,6 +220,8 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
   Future<void> _finish({bool timeUp = false}) async {
     if (_phase != _ExamPhase.inProgress || _isSubmitting) return;
     _timer?.cancel();
+    // Also stops typing in a handwriting answer, which starts its upload.
+    FocusManager.instance.primaryFocus?.unfocus();
     var timeUsed = DateTime.now().difference(_startedAt ?? DateTime.now());
     if (_endsAt != null && timeUp) {
       timeUsed = Duration(minutes: _test.durationMinutes);
@@ -196,9 +232,20 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
     });
 
     // 1. Send to the server (grades + saves the attempt).
-    final server = await _submitToServer();
+    if (!await _uploadMissingHandwriting(timeUp: timeUp)) {
+      _continueTest();
+      return;
+    }
     if (!mounted) return;
+    final (server, isCancelled) = await _submitWithRetry(timeUp: timeUp);
+    if (!mounted) return;
+    if (isCancelled) {
+      _continueTest();
+      return;
+    }
     if (server != null) {
+      _watchPendingScores(server);
+      _clearHandwritingDrafts();
       // So "My study" shows this attempt next time it is opened.
       ref.invalidate(myExamTestAttemptsProvider);
     }
@@ -212,8 +259,11 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
       if (server != null) {
         _results = {
           for (final item in _questions)
-            item.question.id:
-                server.results[_quizIdOf(item.question)]?.isCorrect ?? false,
+            // A written answer gets a score, not a right or wrong.
+            if (item.question.type != QuizType.handwriting ||
+                !_isAnswered(item.question))
+              item.question.id:
+                  server.results[_quizIdOf(item.question)]?.isCorrect ?? false,
         };
         _correctOptionIds = {
           for (final item in _questions)
@@ -246,11 +296,240 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
     }
   }
 
+  /// Puts the test back after a submit that the student stopped. The clock
+  /// kept running, so the next tick submits if the time is over.
+  void _continueTest() {
+    if (!mounted) return;
+    setState(() {
+      _isSubmitting = false;
+      _remaining = _endsAt?.difference(DateTime.now()) ?? Duration.zero;
+    });
+    if (_endsAt != null) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    }
+  }
+
   int? _quizIdOf(QuizQuestionModel q) => q.quizId ?? int.tryParse(q.id);
+
+  // ── Handwriting ─────────────────────────────────────────────────────────
+
+  int? get _examTestId => int.tryParse(_test.id);
+
+  Iterable<int> get _handwritingQuizIds => _questions
+      .where((q) => q.question.type == QuizType.handwriting)
+      .map((q) => _quizIdOf(q.question))
+      .whereType<int>();
+
+  String _requireToken() {
+    final token = ref.read(authControllerProvider).value?.token;
+    if (token == null || token.isEmpty) {
+      throw const AppException('Authentication is required', statusCode: 401);
+    }
+    return token;
+  }
+
+  ExamHandwritingUploader _createUploader() {
+    return ExamHandwritingUploader(
+      upload: (quizId, draft) => ref
+          .read(handwritingRepositoryProvider)
+          .submit(
+            quizId: quizId,
+            draft: draft,
+            token: _requireToken(),
+            examTestId: _examTestId,
+          ),
+    )..addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  HandwritingDraft _handwritingDraftOf(QuizQuestionModel q) =>
+      _handwriting.draftOf(_quizIdOf(q) ?? -1);
+
+  /// The answer that was submitted with the test, with its newest score.
+  HandwritingSubmission? _submittedHandwriting(QuizQuestionModel q) =>
+      q.type == QuizType.handwriting
+      ? _pendingScores?.submissionOf(_quizIdOf(q) ?? -1)
+      : null;
+
+  void _onHandwritingChanged(int quizId, HandwritingDraft draft) {
+    // For example a formula box that was still open when the time ran out.
+    if (_isSubmitting) return;
+    _handwriting.setDraft(quizId, draft);
+    _saveDraftsTimer?.cancel();
+    _saveDraftsTimer = Timer(
+      const Duration(milliseconds: 500),
+      _saveHandwritingDrafts,
+    );
+  }
+
+  /// Brings back the typed text of a test that was cut off, for example when
+  /// the app was closed or the student was signed out.
+  void _restoreHandwritingDrafts() {
+    if (_handwritingQuizIds.isEmpty) return;
+    _draftStorage = ref.read(handwritingDraftStorageProvider);
+    for (final quizId in _handwritingQuizIds) {
+      final text = _draftStorage.read(quizId, examTestId: _examTestId);
+      if (text.isNotEmpty) {
+        _handwriting.setDraft(quizId, HandwritingDraft(text: text));
+      }
+    }
+  }
+
+  void _saveHandwritingDrafts() {
+    _saveDraftsTimer?.cancel();
+    for (final quizId in _handwritingQuizIds) {
+      unawaited(
+        _draftStorage.write(
+          quizId,
+          _handwriting.draftOf(quizId).text,
+          examTestId: _examTestId,
+        ),
+      );
+    }
+  }
+
+  void _clearHandwritingDrafts() {
+    _saveDraftsTimer?.cancel();
+    for (final quizId in _handwritingQuizIds) {
+      unawaited(_draftStorage.clear(quizId, examTestId: _examTestId));
+    }
+  }
+
+  /// Uploads the answers that have not reached the server yet. Returns false
+  /// when the student goes back to the test instead.
+  Future<bool> _uploadMissingHandwriting({required bool timeUp}) async {
+    while (true) {
+      final failed = await _handwriting.syncAll();
+      if (!mounted) return false;
+      if (failed.isEmpty) return true;
+
+      final error = _handwriting.errorOf(failed.first);
+      final choice = await _askAfterFailure(
+        title: context.l10n.text('examTestUploadFailedTitle'),
+        message: context.l10n.text(
+          error == null
+              ? 'handwritingErrorGeneric'
+              : handwritingErrorKey(error),
+        ),
+        goOnLabel: context.l10n.text('examTestSubmitWithout'),
+        canGoBack: !timeUp,
+      );
+      if (!mounted) return false;
+      switch (choice) {
+        case _FailureChoice.retry:
+          continue;
+        case _FailureChoice.goOn:
+          return true;
+        case _FailureChoice.backToTest:
+          return false;
+      }
+    }
+  }
+
+  /// Submits the test. The device cannot score handwriting, so a test that
+  /// has it offers to try again before falling back to the local result.
+  Future<(ExamTestSubmitResult? result, bool isCancelled)> _submitWithRetry({
+    required bool timeUp,
+  }) async {
+    while (true) {
+      final server = await _submitToServer();
+      if (!mounted || server != null || !_handwriting.hasAnswers) {
+        return (server, false);
+      }
+
+      final choice = await _askAfterFailure(
+        title: context.l10n.text('examTestSubmitFailedTitle'),
+        message: context.l10n.text('examTestSubmitFailedMessage'),
+        goOnLabel: context.l10n.text('examTestSeeLocalResult'),
+        canGoBack: !timeUp,
+      );
+      switch (choice) {
+        case _FailureChoice.retry:
+          continue;
+        case _FailureChoice.goOn:
+          return (null, false);
+        case _FailureChoice.backToTest:
+          return (null, true);
+      }
+    }
+  }
+
+  Future<_FailureChoice> _askAfterFailure({
+    required String title,
+    required String message,
+    required String goOnLabel,
+    required bool canGoBack,
+  }) async {
+    final choice = await showDialog<_FailureChoice>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        void choose(_FailureChoice choice) =>
+            Navigator.of(dialogContext).pop(choice);
+        return PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: Text(title),
+            content: Text(message),
+            actions: [
+              if (canGoBack)
+                TextButton(
+                  onPressed: () => choose(_FailureChoice.backToTest),
+                  child: Text(context.l10n.text('examTestBackToTest')),
+                ),
+              TextButton(
+                onPressed: () => choose(_FailureChoice.goOn),
+                child: Text(goOnLabel),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: () => choose(_FailureChoice.retry),
+                child: Text(context.l10n.text('examTestRetry')),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return choice ?? _FailureChoice.retry;
+  }
+
+  void _watchPendingScores(ExamTestSubmitResult result) {
+    final repository = ref.read(handwritingRepositoryProvider);
+    final resources = ref.read(resourceRepositoryProvider);
+    _pendingScores?.dispose();
+    _pendingScores = ExamPendingScoreWatcher(
+      result: result,
+      submissions: _handwritingQuizIds
+          .map(_handwriting.submissionOf)
+          .whereType<HandwritingSubmission>(),
+      fetchSubmission: (id) =>
+          repository.fetchById(submissionId: id, token: _requireToken()),
+      fetchAttempt: (attemptId) async {
+        final page = await resources.fetchMyExamTestAttempts(
+          token: _requireToken(),
+          examTestId: _examTestId,
+        );
+        for (final attempt in page.attempts) {
+          if (attempt.id == attemptId) return attempt;
+        }
+        return null;
+      },
+    )..addListener(_onPendingScoresChanged);
+  }
+
+  void _onPendingScoresChanged() {
+    if (!mounted) return;
+    setState(() {});
+    // "My study" shows the same score.
+    ref.invalidate(myExamTestAttemptsProvider);
+  }
 
   /// `[{quizId, answer}]` in the shapes the backend grades:
   /// choice → option id ("A"/value), drag & drop → dropped text,
-  /// matching → {stemId: optionId}. Blank questions are left out.
+  /// matching → {stemId: optionId}, handwriting → {submissionId: id of the
+  /// uploaded answer}. Blank questions are left out.
   List<Map<String, Object?>> _answerPayload() {
     final payload = <Map<String, Object?>>[];
     for (final item in _questions) {
@@ -264,6 +543,10 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
           (_matchingAnswers[q.id]?.isNotEmpty ?? false)
               ? _matchingAnswers[q.id]
               : null,
+        QuizType.handwriting => switch (_handwriting.submissionOf(quizId)) {
+          final submission? => {'submissionId': submission.id},
+          null => null,
+        },
       };
       if (answer == null || (answer is String && answer.isEmpty)) continue;
       payload.add({'quizId': quizId, 'answer': answer});
@@ -302,6 +585,7 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
     );
     if (ok == true && mounted) {
       _timer?.cancel();
+      _clearHandwritingDrafts();
       // pop() (not maybePop) so PopScope doesn't ask a second time.
       Navigator.of(context).pop();
     }
@@ -353,6 +637,7 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
         (_matchingAnswers[q.id]?.length ?? 0) >=
             (q.matchingData?.stems.length ?? 1),
       QuizType.dragAndDrop => (_dragAnswers[q.id] ?? '').isNotEmpty,
+      QuizType.handwriting => !_handwritingDraftOf(q).isBlank,
     };
   }
 
@@ -382,6 +667,10 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
           final dropped = _dragAnswers[q.id];
           results[q.id] =
               data != null && dropped != null && data.isCorrect(dropped);
+        case QuizType.handwriting:
+          // Cannot be scored here. A blank one counts as skipped, like the
+          // other types; a written one stays without a result.
+          if (!_isAnswered(q)) results[q.id] = false;
       }
     }
     return (results: results, correctOptionIds: correctIds);
@@ -470,12 +759,16 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _ResultCard(
-                            score: _serverResult?.score ?? _scaledScore,
+                            score: _pendingScores?.score ?? _scaledScore,
+                            pendingCount: _pendingScores?.pendingCount ?? 0,
+                            isFinal:
+                                _serverResult != null ||
+                                !_handwriting.hasAnswers,
                             totalScore: _resultTotalScore,
                             passingScore:
                                 _serverResult?.passingScore ??
                                 _test.passingScore,
-                            passed: _serverResult?.passed ?? _passed,
+                            passed: _pendingScores?.passed ?? _passed,
                             savedToServer: _serverResult != null,
                             correct: _results.values.where((r) => r).length,
                             incorrect: _questions
@@ -559,6 +852,8 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
                   : (value) => setState(
                       () => _dragAnswers[item.question.id] = value,
                     ),
+              handwritingBuilder: (_) =>
+                  _buildHandwriting(index + 1, item.question, review: review),
               // onSubmit left null → no per-question submit buttons.
               isSubmitted: review,
               isCorrect: review ? _results[item.question.id] : null,
@@ -569,6 +864,32 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildHandwriting(
+    int number,
+    QuizQuestionModel question, {
+    required bool review,
+  }) {
+    final quizId = _quizIdOf(question);
+    if (quizId == null) return const SizedBox.shrink();
+    if (review) {
+      return ExamHandwritingReview(
+        number: number,
+        question: question,
+        submission: _submittedHandwriting(question),
+        wasAnswered: _isAnswered(question),
+      );
+    }
+    return ExamHandwritingEditor(
+      number: number,
+      question: question,
+      initialDraft: _handwriting.draftOf(quizId),
+      uploadStatus: _handwriting.statusOf(quizId),
+      enabled: !_isSubmitting,
+      onChanged: (draft) => _onHandwritingChanged(quizId, draft),
+      onEditingDone: () => unawaited(_handwriting.sync(quizId)),
     );
   }
 }
@@ -1033,8 +1354,15 @@ class _ResultCard extends StatelessWidget {
     required this.unanswered,
     required this.timeUsed,
     required this.onRetake,
+    this.pendingCount = 0,
+    this.isFinal = true,
   });
 
+  /// Handwriting answers that still wait for a score.
+  final int pendingCount;
+
+  /// False when the device could not score every answer.
+  final bool isFinal;
   final bool savedToServer;
   final double score;
   final int totalScore;
@@ -1051,7 +1379,13 @@ class _ResultCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = context.l10n;
-    final accent = passed ? AppColors.success : AppColors.error;
+    // No pass or fail until every answer has a score.
+    final hasVerdict = isFinal && pendingCount == 0;
+    final accent = !hasVerdict
+        ? colors.secondary
+        : passed
+        ? AppColors.success
+        : AppColors.error;
     final ratio = totalScore > 0 ? (score / totalScore).clamp(0.0, 1.0) : 0.0;
     final scoreLabel = score == score.roundToDouble()
         ? score.toInt().toString()
@@ -1112,13 +1446,35 @@ class _ResultCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
-              l10n.text(passed ? 'examTestPassed' : 'examTestFailed'),
+              l10n.text(
+                pendingCount > 0
+                    ? 'examTestPending'
+                    : !isFinal
+                    ? 'examTestNotFinal'
+                    : passed
+                    ? 'examTestPassed'
+                    : 'examTestFailed',
+              ),
               style: theme.textTheme.titleSmall?.copyWith(
                 color: accent,
                 fontWeight: FontWeight.w900,
               ),
             ),
           ),
+          if (!hasVerdict) ...[
+            const SizedBox(height: AppSizes.spacing8),
+            Text(
+              pendingCount > 0
+                  ? l10n
+                        .text('examTestPendingMessage')
+                        .replaceAll('{count}', '$pendingCount')
+                  : l10n.text('examTestNotFinalMessage'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurface,
+              ),
+            ),
+          ],
           const SizedBox(height: AppSizes.spacing8),
           Text(
             l10n

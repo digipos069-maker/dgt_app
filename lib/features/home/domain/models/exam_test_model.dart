@@ -190,6 +190,7 @@ class ExamTestSubmitResult {
     required this.questionCount,
     required this.isLate,
     required this.results,
+    this.pendingCount = 0,
   });
 
   factory ExamTestSubmitResult.fromJson(Map<String, dynamic> json) {
@@ -217,6 +218,7 @@ class ExamTestSubmitResult {
       questionCount: _readInt(data['questionCount']),
       isLate: data['isLate'] == true,
       results: results,
+      pendingCount: _readInt(data['pendingCount']),
     );
   }
 
@@ -232,6 +234,10 @@ class ExamTestSubmitResult {
   final int questionCount;
   final bool isLate;
 
+  /// Handwriting answers that still wait for a score. While this is above 0,
+  /// [score] and [passed] are not final.
+  final int pendingCount;
+
   /// Keyed by quiz id.
   final Map<int, ExamTestQuizResult> results;
 }
@@ -242,6 +248,8 @@ class ExamTestQuizResult {
     required this.answered,
     required this.isCorrect,
     this.correctAnswer,
+    this.isPending = false,
+    this.submissionId,
   });
 
   factory ExamTestQuizResult.fromJson(Map<String, dynamic> json) {
@@ -250,6 +258,10 @@ class ExamTestQuizResult {
       answered: json['answered'] == true,
       isCorrect: json['isCorrect'] == true,
       correctAnswer: json['correctAnswer'],
+      isPending: json['pending'] == true,
+      submissionId: json['submissionId'] == null
+          ? null
+          : _readInt(json['submissionId']),
     );
   }
 
@@ -259,6 +271,10 @@ class ExamTestQuizResult {
 
   /// String for choice / drag-and-drop, map for matching.
   final Object? correctAnswer;
+
+  /// A handwriting answer that waits for a score: neither right nor wrong.
+  final bool isPending;
+  final int? submissionId;
 }
 
 /// One saved result from `GET /api/m/exam-test-attempts`.
@@ -275,6 +291,7 @@ class ExamTestAttemptModel {
     required this.correctCount,
     required this.answeredCount,
     required this.questionCount,
+    this.pendingCount = 0,
     this.durationSeconds,
     this.submittedAt,
     this.subject,
@@ -301,6 +318,7 @@ class ExamTestAttemptModel {
       correctCount: _readInt(json['correctCount']),
       answeredCount: _readInt(json['answeredCount']),
       questionCount: _readInt(json['questionCount']),
+      pendingCount: _readInt(json['pendingCount']),
       durationSeconds: json['durationSeconds'] == null
           ? null
           : _readInt(json['durationSeconds']),
@@ -328,6 +346,9 @@ class ExamTestAttemptModel {
   final int correctCount;
   final int answeredCount;
   final int questionCount;
+
+  /// Above 0 while the score and pass mark are not final.
+  final int pendingCount;
   final int? durationSeconds;
   final DateTime? submittedAt;
   final QuizSubjectInfo? subject;

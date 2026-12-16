@@ -137,6 +137,7 @@ class TutorialRepository {
         .where(
           (q) =>
               q.questionKey.isNotEmpty ||
+              q.type == QuizType.handwriting ||
               q.matchingData != null ||
               q.dragAndDropData != null,
         )

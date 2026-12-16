@@ -20,6 +20,7 @@ class MixedLatexText extends StatelessWidget {
     this.prefix,
     this.prefixStyle,
     this.textAlign = TextAlign.start,
+    this.allowHtml = true,
     super.key,
   });
 
@@ -28,6 +29,9 @@ class MixedLatexText extends StatelessWidget {
   final String? prefix;
   final TextStyle? prefixStyle;
   final TextAlign textAlign;
+
+  /// False for text written by a student or the AI, where `a<b` is never a tag.
+  final bool allowHtml;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +43,10 @@ class MixedLatexText extends StatelessWidget {
         children: [
           if (prefix?.isNotEmpty == true)
             TextSpan(text: prefix, style: prefixStyle),
-          ..._MixedContentParser(text).parse(effectiveStyle),
+          ..._MixedContentParser(
+            text,
+            allowHtml: allowHtml,
+          ).parse(effectiveStyle),
         ],
       ),
       textAlign: textAlign,
@@ -49,8 +56,8 @@ class MixedLatexText extends StatelessWidget {
 
 /// Turns LaTeX + HTML content into spans. One instance parses one string.
 class _MixedContentParser {
-  _MixedContentParser(this.source)
-    : _isHtml = _knownTagPattern.hasMatch(source);
+  _MixedContentParser(this.source, {bool allowHtml = true})
+    : _isHtml = allowHtml && _knownTagPattern.hasMatch(source);
 
   final String source;
   final bool _isHtml;

@@ -8,6 +8,7 @@ import 'package:dgt_app/core/constants/app_sizes.dart';
 import 'package:dgt_app/localization/app_localizations.dart';
 import 'package:dgt_app/theme/app_colors.dart';
 import 'package:dgt_app/features/auth/application/auth_controller.dart';
+import 'package:dgt_app/features/home/application/handwriting_controller.dart';
 import 'package:dgt_app/features/home/application/quiz_by_lesson_controller.dart';
 import 'package:dgt_app/features/home/application/quiz_controller.dart';
 import 'package:dgt_app/features/home/domain/models/quiz_by_lesson_model.dart';
@@ -66,6 +67,9 @@ class _QuizByLessonBodyState extends ConsumerState<QuizByLessonBody> {
         break;
       case QuizType.multipleChoice:
         await _submitMultipleChoiceQuestion(question);
+        break;
+      case QuizType.handwriting:
+        // HandwritingQuizWidget sends its own answer.
         break;
     }
   }
@@ -266,6 +270,17 @@ class _QuizByLessonBodyState extends ConsumerState<QuizByLessonBody> {
       );
   }
 
+  /// Handwriting answers count as progress once sent, but not in the
+  /// right/wrong score.
+  int _sentHandwritingCount(List<QuizQuestionModel> quizzes) {
+    return quizzes.where((quiz) {
+      final quizId = quiz.quizId;
+      if (quiz.type != QuizType.handwriting || quizId == null) return false;
+      final state = ref.watch(handwritingQuizControllerProvider(quizId));
+      return state.value?.submission != null;
+    }).length;
+  }
+
   @override
   Widget build(BuildContext context) {
     final quizState = ref.watch(quizByLessonProvider(_args));
@@ -327,7 +342,10 @@ class _QuizByLessonBodyState extends ConsumerState<QuizByLessonBody> {
                       if (quizzes.isNotEmpty)
                         _QuizProgressCard(
                           totalQuestions: quizzes.length,
-                          submittedCount: _submittedQuestions.length,
+                          submittedCount:
+                              _submittedQuestions.length +
+                              _sentHandwritingCount(quizzes),
+                          gradedCount: _submittedQuestions.length,
                           correctCount: _answerFeedback.values
                               .where((fb) => fb.isCorrect)
                               .length,
@@ -503,11 +521,15 @@ class _QuizProgressCard extends StatelessWidget {
   const _QuizProgressCard({
     required this.totalQuestions,
     required this.submittedCount,
+    required this.gradedCount,
     required this.correctCount,
   });
 
   final int totalQuestions;
   final int submittedCount;
+
+  /// Submitted questions that are simply right or wrong.
+  final int gradedCount;
   final int correctCount;
 
   @override
@@ -544,7 +566,7 @@ class _QuizProgressCard extends StatelessWidget {
                 context.l10n
                     .text('quizScore')
                     .replaceAll('{correct}', '$correctCount')
-                    .replaceAll('{done}', '$submittedCount'),
+                    .replaceAll('{done}', '$gradedCount'),
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: AppColors.brandButton,

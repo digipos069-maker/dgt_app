@@ -187,11 +187,13 @@ class ResourceRepository {
 
   Future<ExamTestAttemptPage> fetchMyExamTestAttempts({
     required String token,
+    int? examTestId,
     int page = 1,
     int limit = 10,
   }) async {
     final json = await apiService.fetchMyExamTestAttempts(
       token: token,
+      examTestId: examTestId,
       page: page,
       limit: limit,
     );

@@ -1,17 +1,15 @@
-import 'package:flutter/foundation.dart';
-
 abstract final class ApiConstants {
   static const productionBaseUrl = 'https://api.digital-teachers.com';
-  static const localBaseUrl = 'http://192.168.56.1:3002';
+  static const localBaseUrl = 'http://172.16.100.48:4002';
 
-  /// Base URL configured automatically:
-  /// - `flutter run` (debug mode): `http://192.168.56.1:3002`
-  /// - `flutter build` (release / production mode): `https://api.digital-teachers.com`
-  /// - Can also be overridden at build/run time via:
-  ///   `--dart-define=API_BASE_URL=https://...`
+  /// Every build, release included, uses the LAN server for now.
+  /// TODO: use [productionBaseUrl] again for release builds before publishing.
+  ///
+  /// Can be overridden at build/run time via
+  /// `--dart-define=API_BASE_URL=https://...`
   static const baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: kDebugMode ? localBaseUrl : productionBaseUrl,
+    defaultValue: localBaseUrl,
   );
   static const loginPath = '/api/auth/login';
   static const registerPath = '/api/auth/register';
@@ -22,6 +20,7 @@ abstract final class ApiConstants {
   static const tutorialsPath = '/api/tutorials';
   static const tutorialBySlugPath = '$tutorialsPath/slug';
   static const quizSubmitPath = '/api/quiz/submit';
+  static const handwritingPath = '/api/quiz/handwriting';
   static const dailyGoalPath = '/api/daily-goal';
   static const fcmTokenPath = '/api/fcm-token';
   static const videoCompletionPath = '/api/video/complete';

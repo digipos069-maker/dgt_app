@@ -4,6 +4,9 @@ enum QuizType {
   multipleChoice,
   matching,
   dragAndDrop,
+
+  /// Typed answer with formulas, scored later by AI or a teacher.
+  handwriting,
 }
 
 class QuizStem {
@@ -294,6 +297,7 @@ class QuizQuestionModel {
 
     final quizType = switch (typeString) {
       'matching' || 'match' => QuizType.matching,
+      'handwriting' => QuizType.handwriting,
       'draganddrop' || 'drag_and_drop' || 'drag_drop' => QuizType.dragAndDrop,
       _ => QuizType.multipleChoice,
     };
@@ -388,7 +392,9 @@ class QuizQuestionModel {
           quizData?['question']?.toString() ??
           quizData?['prompt']?.toString() ??
           '',
-      type: matchingData != null
+      type: quizType == QuizType.handwriting
+          ? quizType
+          : matchingData != null
           ? QuizType.matching
           : dragAndDropData != null
               ? QuizType.dragAndDrop
