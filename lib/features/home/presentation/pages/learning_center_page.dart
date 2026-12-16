@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import 'grade_list_page.dart';
+import '../../../../router/navigation_extensions.dart';
 import '../widgets/learning_center_body.dart';
 import '../widgets/main_bottom_navigation.dart';
 
@@ -27,7 +27,7 @@ class LearningCenterPage extends StatelessWidget {
         gradeId: gradeId,
         gradeNumber: gradeNumber,
         initialSubjectId: subjectId,
-        onBack: () => context.goNamed(GradeListPage.routeName),
+        onBack: () => context.popOrGoNamed(GradeListPage.routeName),
       ),
       bottomNavigationBar: const MainBottomNavigation(selectedIndex: 1),
     );

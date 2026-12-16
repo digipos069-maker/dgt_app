@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 import '../../../../core/constants/api_constants.dart';
 import '../../../../core/constants/app_sizes.dart';
 import '../../../../localization/app_localizations.dart';
+import '../../../../router/navigation_extensions.dart';
 import '../../application/lesson_controller.dart';
 import '../../application/quiz_controller.dart';
 import '../../application/tutorial_controller.dart';
@@ -424,7 +425,7 @@ class _DetailHeader extends StatelessWidget {
           IconButton(
             onPressed:
                 onBack ??
-                () => context.goNamed(
+                () => context.popOrGoNamed(
                   LessonListPage.routeName,
                   pathParameters: {'courseId': detail.courseId},
                 ),

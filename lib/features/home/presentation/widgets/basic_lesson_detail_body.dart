@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../localization/app_localizations.dart';
+import '../../../../router/navigation_extensions.dart';
 import '../../application/basic_course_controller.dart';
 import '../pages/basic_lesson_list_page.dart';
 import 'lesson_detail_body.dart';
@@ -37,7 +37,7 @@ class BasicLessonDetailBody extends ConsumerWidget {
       child: detailState.when(
         data: (detail) => LessonDetailContent(
           detail: detail,
-          onBack: () => context.goNamed(
+          onBack: () => context.popOrGoNamed(
             BasicLessonListPage.routeName,
             pathParameters: {'courseId': courseId},
           ),

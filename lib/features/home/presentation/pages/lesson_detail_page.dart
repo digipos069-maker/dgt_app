@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../../../router/navigation_extensions.dart';
 import '../widgets/lesson_detail_body.dart';
 import '../widgets/main_bottom_navigation.dart';
 import 'lesson_list_page.dart';
@@ -33,7 +33,7 @@ class LessonDetailPage extends StatelessWidget {
         courseId: courseId,
         lessonId: lessonId,
         slug: slug,
-        onBack: () => context.goNamed(
+        onBack: () => context.popOrGoNamed(
           LessonListPage.routeName,
           pathParameters: {'courseId': courseId},
           queryParameters: {

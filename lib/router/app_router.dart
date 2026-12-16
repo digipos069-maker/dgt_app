@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -86,7 +86,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: LearningCenterPage.routePath,
         name: LearningCenterPage.routeName,
-        pageBuilder: (context, state) => _noTransitionPage(
+        pageBuilder: (context, state) => _slidePage(
           state,
           LearningCenterPage(
             gradeId: _queryInt(state, 'gradeId'),
@@ -98,7 +98,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: LessonListPage.routePath,
         name: LessonListPage.routeName,
-        pageBuilder: (context, state) => _noTransitionPage(
+        pageBuilder: (context, state) => _slidePage(
           state,
           LessonListPage(
             courseId: state.pathParameters['courseId'] ?? 'algebra',
@@ -111,7 +111,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: LessonDetailPage.routePath,
         name: LessonDetailPage.routeName,
-        pageBuilder: (context, state) => _noTransitionPage(
+        pageBuilder: (context, state) => _slidePage(
           state,
           LessonDetailPage(
             courseId: state.pathParameters['courseId'] ?? 'algebra',
@@ -166,7 +166,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: BasicLessonListPage.routePath,
         name: BasicLessonListPage.routeName,
-        pageBuilder: (context, state) => _noTransitionPage(
+        pageBuilder: (context, state) => _slidePage(
           state,
           BasicLessonListPage(
             courseId: state.pathParameters['courseId'] ?? 'mathematics',
@@ -176,7 +176,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: BasicLessonDetailPage.routePath,
         name: BasicLessonDetailPage.routeName,
-        pageBuilder: (context, state) => _noTransitionPage(
+        pageBuilder: (context, state) => _slidePage(
           state,
           BasicLessonDetailPage(
             courseId: state.pathParameters['courseId'] ?? 'mathematics',
@@ -269,6 +269,12 @@ String? authRedirect({required bool isSignedIn, required String location}) {
 
 int? _queryInt(GoRouterState state, String key) {
   return int.tryParse(state.uri.queryParameters[key] ?? '');
+}
+
+/// Opens with the same animation as the resource pages, which use
+/// [MaterialPageRoute]: on iOS it slides in from the right.
+Page<void> _slidePage(GoRouterState state, Widget child) {
+  return MaterialPage<void>(key: state.pageKey, child: child);
 }
 
 Page<void> _noTransitionPage(GoRouterState state, Widget child) {

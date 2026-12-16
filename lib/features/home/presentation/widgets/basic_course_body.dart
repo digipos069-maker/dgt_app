@@ -106,7 +106,7 @@ class _BasicCourseCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppSizes.cardRadius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.goNamed(
+        onTap: () => context.pushNamed(
           BasicLessonListPage.routeName,
           pathParameters: {'courseId': course.id},
         ),

@@ -153,7 +153,7 @@ class _GradeCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppSizes.cardRadius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.goNamed(
+        onTap: () => context.pushNamed(
           LearningCenterPage.routeName,
           queryParameters: {
             'gradeId': grade.id.toString(),

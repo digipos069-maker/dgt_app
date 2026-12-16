@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/constants/app_sizes.dart';
 import '../../../../localization/app_localizations.dart';
+import '../../../../router/navigation_extensions.dart';
 import '../../application/basic_course_controller.dart';
 import '../../domain/models/basic_lesson_model.dart';
 import '../pages/basic_course_page.dart';
@@ -230,7 +231,7 @@ class _BasicLessonHeader extends StatelessWidget {
         child: Row(
           children: [
             IconButton(
-              onPressed: () => context.goNamed(BasicCoursePage.routeName),
+              onPressed: () => context.popOrGoNamed(BasicCoursePage.routeName),
               icon: const Icon(Icons.arrow_back),
               color: theme.colorScheme.secondary,
             ),
@@ -303,7 +304,7 @@ class _BasicLessonTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.goNamed(
+        onTap: () => context.pushNamed(
           BasicLessonDetailPage.routeName,
           pathParameters: {'courseId': lesson.courseId, 'lessonId': lesson.id},
         ),

@@ -469,7 +469,7 @@ class _LessonCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(32),
         onTap: lesson.isLocked
             ? null
-            : () => context.goNamed(
+            : () => context.pushNamed(
                 LessonListPage.routeName,
                 pathParameters: {'courseId': courseId},
                 queryParameters: {

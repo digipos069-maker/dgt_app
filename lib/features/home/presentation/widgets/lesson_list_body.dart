@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_sizes.dart';
 import '../../../../localization/app_localizations.dart';
 import '../../../../theme/app_colors.dart';
+import '../../../../router/navigation_extensions.dart';
 import '../../application/lesson_controller.dart';
 import '../../application/tutorial_controller.dart';
 import '../../domain/models/lesson_model.dart';
@@ -69,7 +70,7 @@ class LessonListBody extends ConsumerWidget {
                 height: 56,
                 child: _LessonHeader(
                   title: context.l10n.text('lessonsTitle'),
-                  onBack: () => context.goNamed(
+                  onBack: () => context.popOrGoNamed(
                     LearningCenterPage.routeName,
                     queryParameters: {
                       if (gradeId != null) 'gradeId': gradeId.toString(),
@@ -582,7 +583,7 @@ class _LessonTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSizes.cardRadius),
         onTap: isLocked
             ? null
-            : () => context.goNamed(
+            : () => context.pushNamed(
                 LessonDetailPage.routeName,
                 pathParameters: {
                   'courseId': lesson.courseId,
