@@ -49,14 +49,16 @@ class ExamPendingScoreWatcher extends ChangeNotifier {
       _pendingCount > 0 || _submissions.values.any((s) => !s.isScored);
 
   /// Returns true while something still waits for a score.
-  @visibleForTesting
-  Future<bool> check() async {
-    for (final waiting in _submissions.values.toList()) {
-      if (waiting.isScored) continue;
-      final updated = await _fetchSubmission(waiting.id);
+  ///
+  /// With [includeScored], answers that already have a score are read again
+  /// too, because a teacher can change the score later.
+  Future<bool> check({bool includeScored = false}) async {
+    for (final submission in _submissions.values.toList()) {
+      if (submission.isScored && !includeScored) continue;
+      final updated = await _fetchSubmission(submission.id);
       if (_isDisposed) return false;
       if (updated.isScored) {
-        _submissions[waiting.quizId] = updated;
+        _submissions[submission.quizId] = updated;
         notifyListeners();
       }
     }

@@ -105,6 +105,7 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
   Map<String, bool> _results = const {};
   Map<String, String?> _correctOptionIds = const {};
   bool _isSubmitting = false;
+  bool _isReloading = false;
 
   /// Server-graded result; null when the attempt could not be saved and
   /// the result shown is the on-device fallback.
@@ -310,6 +311,38 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
   }
 
   int? _quizIdOf(QuizQuestionModel q) => q.quizId ?? int.tryParse(q.id);
+
+  // ── Pull down to reload ─────────────────────────────────────────────────
+
+  /// Never during the test: a reload would drop the answers. A finished test
+  /// can only be reloaded when the server has its result.
+  bool get _canReload => switch (_phase) {
+    _ExamPhase.intro => true,
+    _ExamPhase.inProgress => false,
+    _ExamPhase.finished => _pendingScores != null,
+  };
+
+  Future<void> _reload() async {
+    // Start stays off meanwhile, because a reloaded test replaces this one.
+    setState(() => _isReloading = true);
+    try {
+      if (_phase == _ExamPhase.intro) {
+        final _ = await ref.refresh(examTestDetailProvider(_test.id).future);
+      } else {
+        await _pendingScores?.check(includeScored: true);
+      }
+    } on Object catch (error) {
+      // A test that cannot be loaded shows its own error page instead.
+      if (!mounted || _phase == _ExamPhase.intro) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(context.l10n.text(handwritingErrorKey(error)))),
+        );
+    } finally {
+      if (mounted) setState(() => _isReloading = false);
+    }
+  }
 
   // ── Handwriting ─────────────────────────────────────────────────────────
 
@@ -738,66 +771,76 @@ class _ExamTestRunnerState extends ConsumerState<_ExamTestRunner> {
                 total: _questions.length,
               ),
             Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSizes.spacing12,
-                  AppSizes.spacing16,
-                  AppSizes.spacing12,
-                  AppSizes.spacing32,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 800),
-                    child: switch (_phase) {
-                      _ExamPhase.intro => _IntroView(
-                        detail: widget.detail,
-                        onStart: _questions.isEmpty ? null : _start,
-                      ),
-                      _ExamPhase.inProgress => _buildQuestions(review: false),
-                      _ExamPhase.finished => Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _ResultCard(
-                            score: _pendingScores?.score ?? _scaledScore,
-                            pendingCount: _pendingScores?.pendingCount ?? 0,
-                            isFinal:
-                                _serverResult != null ||
-                                !_handwriting.hasAnswers,
-                            totalScore: _resultTotalScore,
-                            passingScore:
-                                _serverResult?.passingScore ??
-                                _test.passingScore,
-                            passed: _pendingScores?.passed ?? _passed,
-                            savedToServer: _serverResult != null,
-                            correct: _results.values.where((r) => r).length,
-                            incorrect: _questions
-                                .where(
-                                  (q) =>
-                                      _results[q.question.id] == false &&
-                                      _isAnswered(q.question),
-                                )
-                                .length,
-                            unanswered: _questions.length - _answeredCount,
-                            timeUsed: _timeUsed,
-                            onRetake: _start,
-                          ),
-                          const SizedBox(height: AppSizes.spacing24),
-                          Text(
-                            context.l10n.text('examTestReview'),
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.secondary,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                          ),
-                          const SizedBox(height: AppSizes.spacing12),
-                          _buildQuestions(review: true),
-                        ],
-                      ),
-                    },
+              child: RefreshIndicator(
+                onRefresh: _reload,
+                notificationPredicate: (notification) =>
+                    _canReload && defaultScrollNotificationPredicate(notification),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSizes.spacing12,
+                    AppSizes.spacing16,
+                    AppSizes.spacing12,
+                    AppSizes.spacing32,
+                  ),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 800),
+                      child: switch (_phase) {
+                        _ExamPhase.intro => _IntroView(
+                          detail: widget.detail,
+                          onStart: _questions.isEmpty || _isReloading
+                              ? null
+                              : _start,
+                        ),
+                        _ExamPhase.inProgress => _buildQuestions(review: false),
+                        _ExamPhase.finished => Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _ResultCard(
+                              score: _pendingScores?.score ?? _scaledScore,
+                              pendingCount: _pendingScores?.pendingCount ?? 0,
+                              isFinal:
+                                  _serverResult != null ||
+                                  !_handwriting.hasAnswers,
+                              totalScore: _resultTotalScore,
+                              passingScore:
+                                  _serverResult?.passingScore ??
+                                  _test.passingScore,
+                              passed: _pendingScores?.passed ?? _passed,
+                              savedToServer: _serverResult != null,
+                              correct: _results.values.where((r) => r).length,
+                              incorrect: _questions
+                                  .where(
+                                    (q) =>
+                                        _results[q.question.id] == false &&
+                                        _isAnswered(q.question),
+                                  )
+                                  .length,
+                              unanswered: _questions.length - _answeredCount,
+                              timeUsed: _timeUsed,
+                              onRetake: _start,
+                            ),
+                            const SizedBox(height: AppSizes.spacing24),
+                            Text(
+                              context.l10n.text('examTestReview'),
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.secondary,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                            ),
+                            const SizedBox(height: AppSizes.spacing12),
+                            _buildQuestions(review: true),
+                          ],
+                        ),
+                      },
+                    ),
                   ),
                 ),
               ),
