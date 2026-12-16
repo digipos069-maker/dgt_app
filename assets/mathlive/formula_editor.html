@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!-- Fonts are embedded in the stylesheet because a WebView may refuse to load
+     font files from a local page. -->
+<link rel="stylesheet" href="mathlive-fonts.css">
+<style>
+  :root {
+    --ML__static-fonts: true;
+    --page: #ffffff; --ink: #0f172a; --line: #cbd5e1; --accent: #032ea1;
+    --keyboard: #e2e8f0; --key: #ffffff;
+    --keycap-height: 44px; --keycap-gap: 4px; --keycap-font-size: 19px;
+    --keycap-max-width: 80px;
+    --keyboard-zindex: 10;
+  }
+  :root.dark {
+    --page: #1f2937; --ink: #f9fafb; --line: #4b5563; --accent: #38bdf8;
+    --keyboard: #111827; --key: #374151;
+  }
+  html, body { margin: 0; height: 100%; background: var(--page); overflow: hidden; }
+  body {
+    --keyboard-background: var(--keyboard);
+    --keyboard-accent-color: var(--accent);
+    --keyboard-toolbar-text: var(--ink);
+    --keycap-background: var(--key);
+    --keycap-text: var(--ink);
+    --keycap-secondary-background: var(--key);
+    --keycap-secondary-text: var(--ink);
+  }
+  math-field {
+    display: block; box-sizing: border-box; margin: 8px 12px; padding: 10px;
+    min-height: 72px; font-size: 26px; color: var(--ink); background: var(--page);
+    border: 1.5px solid var(--line); border-radius: 12px; overflow-x: auto;
+    --caret-color: var(--accent); --hue: 225;
+  }
+  math-field:focus-within { border-color: var(--accent); outline: none; }
+  /* Phone in landscape: smaller keys, so the field stays visible. */
+  @media (max-height: 400px) {
+    :root { --keycap-height: 30px; --keycap-gap: 3px; --keycap-font-size: 16px; }
+    math-field { min-height: 48px; margin: 4px 12px; padding: 4px 10px; font-size: 22px; }
+  }
+  math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle) { display: none; }
+</style>
+</head>
+<body>
+<math-field id="formula"></math-field>
+<script src="mathlive.min.js"></script>
+<script>
+  // Messages to the app go through the `FormulaBox` channel that the Flutter
+  // WebView adds to this page. The app calls openFormula() and submitFormula().
+  const field = document.getElementById('formula');
+  const keyboard = window.mathVirtualKeyboard;
+
+  function send(message) {
+    if (window.FormulaBox) window.FormulaBox.postMessage(JSON.stringify(message));
+  }
+
+  MathfieldElement.soundsDirectory = null;
+  MathfieldElement.fontsDirectory = null;
+
+  const formulaKeys = [
+    { latex: '\\frac{a}{b}', insert: '\\frac{#@}{#?}', class: 'small' },
+    { latex: 'x^n', insert: '#@^{#?}' },
+    { latex: 'x_n', insert: '#@_{#?}' },
+    { latex: '\\sqrt{x}', insert: '\\sqrt{#0}', class: 'small' },
+    { latex: '\\sqrt[n]{x}', insert: '\\sqrt[#?]{#0}', class: 'small' },
+    { latex: '\\lim', insert: '\\lim_{#?\\to #?}', class: 'small' },
+    { latex: '\\int', insert: '\\int_{#?}^{#?}', class: 'small' },
+    { latex: '\\Sigma', insert: '\\sum_{#?}^{#?}' },
+    { latex: '\\vec{u}', insert: '\\overrightarrow{#0}' },
+  ];
+  const symbolKeys = [
+    '\\pm', { latex: '\\times' }, '\\le', '\\ge', '\\ne', '\\Rightarrow',
+    '\\pi', '\\Delta', '\\infty',
+  ];
+
+  keyboard.layouts = [
+    {
+      id: 'formulas', label: '√x', tooltip: '', displayEditToolbar: false,
+      rows: [
+        formulaKeys,
+        symbolKeys,
+        ['7', '8', '9', '+', '(', ')', 'x', 'y', 'z'],
+        ['4', '5', '6', '-', '=', '<', '>', 'a', 'b'],
+        ['0', '1', '2', '3', ',', '.', '[left]', '[right]',
+          { label: '[backspace]', class: 'action', width: 1.0 }],
+      ],
+    },
+    'alphabetic',
+    'greek',
+  ];
+  keyboard.editToolbar = 'none';
+
+  field.mathVirtualKeyboardPolicy = 'manual';
+  field.menuItems = [];
+  // The formula stays on one line and in math mode.
+  field.smartFence = true;
+  field.addEventListener('beforeinput', (event) => {
+    if (event.inputType === 'insertLineBreak') {
+      event.preventDefault();
+      submitFormula();
+    }
+  });
+  // The keyboard belongs to this page, so it never closes on its own.
+  keyboard.addEventListener('virtual-keyboard-toggle', () => {
+    if (!keyboard.visible) keyboard.show();
+  });
+
+  function openFormula(latex, dark) {
+    document.documentElement.classList.toggle('dark', dark);
+    field.setValue(latex, { silenceNotifications: true });
+    field.position = field.lastOffset;
+    keyboard.show({ animate: false });
+    field.focus();
+  }
+
+  function submitFormula() {
+    send({ type: 'submit', latex: field.getValue('latex') });
+  }
+
+  customElements.whenDefined('math-field').then(() => send({ type: 'ready' }));
+</script>
+</body>
+</html>

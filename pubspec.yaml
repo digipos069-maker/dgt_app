@@ -20,11 +20,15 @@ dependencies:
   shared_preferences: ^2.5.5
   flutter_secure_storage: ^10.3.1
   http: ^1.6.0
+  http_parser: ^4.1.2
   google_fonts: ^8.1.0
   video_player: ^2.10.0
   syncfusion_flutter_pdfviewer: ^34.2.8
   firebase_core: ^4.12.1
   firebase_messaging: ^16.4.3
+  webview_flutter: ^4.14.1
+  image_picker: ^1.2.4
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:
@@ -46,3 +50,4 @@ flutter:
   assets:
     - assets/branding/
     - assets/images/
+    - assets/mathlive/
